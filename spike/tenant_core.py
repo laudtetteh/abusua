@@ -1,0 +1,97 @@
+"""Deterministic tenant and scope primitives for the architecture spike.
+
+This module is deliberately small and dependency-free. It is evidence for the
+domain invariants, not a production persistence or authorization subsystem.
+"""
+
+from dataclasses import dataclass
+from typing import Dict, FrozenSet, Iterable, List, Optional, Tuple
+
+
+@dataclass(frozen=True)
+class Tenant:
+    id: str
+    name: str
+    node_label: str
+
+
+@dataclass(frozen=True)
+class OrganizationNode:
+    id: str
+    tenant_id: str
+    name: str
+    parent_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Actor:
+    id: str
+    tenant_id: str
+    role: str
+    allowed_node_ids: FrozenSet[str]
+
+
+@dataclass(frozen=True)
+class Person:
+    id: str
+    tenant_id: str
+    name: str
+    node_id: str
+
+
+class TenantRepository:
+    """In-memory repository with explicit authorization at the read boundary."""
+
+    def __init__(self, tenants: Iterable[Tenant], nodes: Iterable[OrganizationNode], people: Iterable[Person]):
+        self.tenants = {tenant.id: tenant for tenant in tenants}
+        self.nodes = {node.id: node for node in nodes}
+        self.people = {person.id: person for person in people}
+
+    def get_person(self, actor: Actor, person_id: str) -> Optional[Person]:
+        person = self.people.get(person_id)
+        if person is None or person.tenant_id != actor.tenant_id:
+            return None
+        if actor.role != "tenant_admin" and person.node_id not in actor.allowed_node_ids:
+            return None
+        return person
+
+    def export_people(self, actor: Actor) -> List[Dict[str, str]]:
+        people = [
+            person
+            for person in self.people.values()
+            if person.tenant_id == actor.tenant_id
+            and (actor.role == "tenant_admin" or person.node_id in actor.allowed_node_ids)
+        ]
+        return [
+            {"id": person.id, "tenant_id": person.tenant_id, "name": person.name, "node_id": person.node_id}
+            for person in sorted(people, key=lambda item: item.id)
+        ]
+
+
+def synthetic_fixture() -> Tuple[TenantRepository, Dict[str, Actor]]:
+    tenants = [
+        Tenant("t_methodist", "Methodist Ghana", "society"),
+        Tenant("t_pentecostal", "Pentecostal Ghana", "branch"),
+        Tenant("t_association", "Community Association", "chapter"),
+    ]
+    nodes = [
+        OrganizationNode("n_m_society", "t_methodist", "Accra Society"),
+        OrganizationNode("n_m_circuit", "t_methodist", "Accra Circuit", "n_m_society"),
+        OrganizationNode("n_p_branch_a", "t_pentecostal", "Accra Branch A"),
+        OrganizationNode("n_p_branch_b", "t_pentecostal", "Accra Branch B"),
+        OrganizationNode("n_c_chapter", "t_association", "Accra Chapter"),
+    ]
+    people = [
+        Person("p_m_ama", "t_methodist", "Ama Mensah", "n_m_circuit"),
+        Person("p_m_kojo", "t_methodist", "Kojo Mensah", "n_m_society"),
+        Person("p_p_ama", "t_pentecostal", "Ama Mensah", "n_p_branch_a"),
+        Person("p_p_efua", "t_pentecostal", "Efua Boateng", "n_p_branch_b"),
+        Person("p_c_ama", "t_association", "Ama Mensah", "n_c_chapter"),
+    ]
+    actors = {
+        "methodist_admin": Actor("a_m_admin", "t_methodist", "tenant_admin", frozenset()),
+        "pentecostal_branch_a": Actor("a_p_branch_a", "t_pentecostal", "branch_lead", frozenset({"n_p_branch_a"})),
+        "pentecostal_branch_b": Actor("a_p_branch_b", "t_pentecostal", "branch_lead", frozenset({"n_p_branch_b"})),
+        "association_admin": Actor("a_c_admin", "t_association", "tenant_admin", frozenset()),
+    }
+    return TenantRepository(tenants, nodes, people), actors
