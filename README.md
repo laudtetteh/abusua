@@ -19,4 +19,14 @@ python3 -m unittest discover -s tests -v
 - Tenant-safe portable export
 
 AI retrieval, report planning, approvals, audit events, and staging deployment are subsequent spike slices. See [`docs/ARCHITECTURE_SPIKE.md`](docs/ARCHITECTURE_SPIKE.md).
+
+## Working runtime baseline
+
+The selected successor baseline is Python 3.12/FastAPI, Next.js, PostgreSQL, and SQLAlchemy/Alembic. The current repository still keeps the spike dependency-light; see [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md).
+
+```bash
+make postgres-smoke
+```
+
+This starts a disposable PostgreSQL 16 container, verifies tenant row security with the non-admin application role, and removes the container/volume on exit.
 AI-native, multi-tenant community operations platform spike
