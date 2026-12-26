@@ -7,6 +7,7 @@ The architecture spike has no production environment and makes no external provi
 - no production credentials or personal data;
 - deterministic unit tests and the synthetic evaluation corpus run on every pull request;
 - evaluation output records pass/fail by case without storing prompts beyond the checked-in synthetic corpus;
+- `make staging-smoke` exercises import, retrieval, report approval, audit, evaluation, and model-boundary validation in one provider-free process;
 - a future staging deployment must use an isolated database, real TLS, sandbox providers, health checks, and an explicit teardown path.
 
 The repository is not ready for a public staging URL yet. The next infrastructure decision is gated on the report/action slice, evaluation harness, and a selected runtime/database.
