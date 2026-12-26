@@ -1,4 +1,4 @@
-# Community Ops Platform
+# Abusua
 
 An AI-native, multi-tenant community operations platform, beginning with a synthetic architecture spike.
 
@@ -18,5 +18,7 @@ python3 -m unittest discover -s tests -v
 - Cross-tenant denial tests
 - Tenant-safe portable export
 
-AI retrieval, report planning, approvals, audit events, and staging deployment are subsequent spike slices. See [`docs/ARCHITECTURE_SPIKE.md`](docs/ARCHITECTURE_SPIKE.md).
-AI-native, multi-tenant community operations platform spike
+AI retrieval, report planning, approvals, audit events, and staging deployment are subsequent spike slices. Durable product and architecture documentation is maintained in the project Rig docs, beginning with `$RIG_DIR/docs/INDEX.md` and `$RIG_DIR/docs/architecture/ARCHITECTURE_SPIKE.md`.
+
+Abusua is a Ghana-first SaaS for churches and other community organizations.
+The primary product domain is [abusua.net](https://abusua.net/).
