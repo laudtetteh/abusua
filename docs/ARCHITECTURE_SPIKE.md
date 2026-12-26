@@ -8,7 +8,9 @@ This repository is implementing the first deterministic slice from MethodistCRM 
 2. configurable organization labels and hierarchy;
 3. explicit tenant and organization scope;
 4. safe record access and portable export;
-5. adversarial tests before AI or external side effects.
+5. reviewable people/household import preview;
+6. provenance-preserving, tenant-filtered retrieval;
+7. adversarial tests before AI or external side effects.
 
 The implementation is intentionally framework-neutral. Selecting FastAPI versus Django, a relational engine, a vector store, and deployment providers remains a later evidence-based decision.
 
@@ -23,8 +25,6 @@ The implementation is intentionally framework-neutral. Selecting FastAPI versus 
 
 ## Next slices
 
-- import dry-run and duplicate quarantine;
-- document provenance and tenant-filtered retrieval;
 - typed natural-language report preview;
 - approval-bound export/follow-up creation;
 - append-only audit events and correlation IDs;
