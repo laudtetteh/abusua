@@ -1,0 +1,12 @@
+# Disposable staging evidence
+
+The architecture spike has no production environment and makes no external provider calls. Its current staging contract is intentionally disposable:
+
+- synthetic fixtures only;
+- outbound email, SMS, WhatsApp, payment, storage, and model providers disabled;
+- no production credentials or personal data;
+- deterministic unit tests and the synthetic evaluation corpus run on every pull request;
+- evaluation output records pass/fail by case without storing prompts beyond the checked-in synthetic corpus;
+- a future staging deployment must use an isolated database, real TLS, sandbox providers, health checks, and an explicit teardown path.
+
+The repository is not ready for a public staging URL yet. The next infrastructure decision is gated on the report/action slice, evaluation harness, and a selected runtime/database.
