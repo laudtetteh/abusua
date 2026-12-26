@@ -13,7 +13,8 @@ This repository is implementing the first deterministic slice from MethodistCRM 
 7. constrained report planning, approval-bound export, and audit events;
 8. synthetic safety evaluation corpus and CI execution;
 9. model-adapter boundary with deterministic tool-proposal validation;
-10. adversarial tests before AI or external side effects.
+10. minimal FastAPI/SQLAlchemy API boundary against PostgreSQL;
+11. adversarial tests before AI or external side effects.
 
 The implementation is intentionally framework-neutral. Selecting FastAPI versus Django, a relational engine, a vector store, and deployment providers remains a later evidence-based decision.
 

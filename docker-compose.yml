@@ -16,5 +16,17 @@ services:
       timeout: 3s
       retries: 15
 
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://app_user:app-spike-only@db:5432/community_ops_spike
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "58000:8000"
+
 volumes:
   spike-postgres:

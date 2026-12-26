@@ -1,4 +1,4 @@
-.PHONY: test eval staging-smoke postgres-smoke
+.PHONY: test eval staging-smoke postgres-smoke api-smoke
 
 test:
 	python3 -m unittest discover -s tests -v
@@ -11,3 +11,6 @@ staging-smoke:
 
 postgres-smoke:
 	bash staging/postgres_smoke.sh
+
+api-smoke:
+	bash staging/api_smoke.sh
