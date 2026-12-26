@@ -1,4 +1,4 @@
-.PHONY: test eval staging-smoke postgres-smoke api-smoke
+.PHONY: test eval staging-smoke postgres-smoke api-smoke migrate
 
 test:
 	python3 -m unittest discover -s tests -v
@@ -14,3 +14,6 @@ postgres-smoke:
 
 api-smoke:
 	bash staging/api_smoke.sh
+
+migrate:
+	docker compose run --rm -e MIGRATION_DATABASE_URL=postgresql+psycopg://spike_admin:local-spike-only@db:5432/community_ops_spike api alembic upgrade head

@@ -1,4 +1,4 @@
-# Community Ops Platform
+# Abusua
 
 An AI-native, multi-tenant community operations platform, beginning with a synthetic architecture spike.
 
@@ -22,7 +22,7 @@ python3 -m unittest discover -s tests -v
 - Deterministic model-adapter and safety-evaluation boundaries
 - Minimal FastAPI/SQLAlchemy API boundary against PostgreSQL
 
-The repository remains synthetic and provider-free; no production environment or external model calls are included. The detailed architecture and staging records are Rig-managed at `$RIG_DIR/docs/ARCHITECTURE_SPIKE.md`.
+The repository remains synthetic and provider-free; no production environment or external model calls are included. The detailed architecture and staging records are Rig-managed at `$RIG_DIR/docs/INDEX.md`.
 
 ## Working runtime baseline
 

@@ -1,40 +1,232 @@
-"""Synthetic authenticated context for the architecture spike.
+"""Synthetic identity, session, and authorization boundaries."""
 
-The real identity provider is still deferred. These headers stand in for an
-already-authenticated principal; the API validates their relationship before
-touching the database, and PostgreSQL applies the second authorization layer.
-"""
+from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import hashlib
+import secrets
+from typing import Callable, Dict, FrozenSet, Iterable, Optional
+
+
+class AuthError(Exception):
+    """Base class for errors safe to expose at an HTTP boundary."""
+
+    status_code = 401
+    error_code = "invalid_session"
+    detail = "The session is invalid."
+
+
+class InvalidSession(AuthError):
+    """Raised for missing, malformed, unknown, expired, or revoked sessions."""
+
+
+class Forbidden(AuthError):
+    """Raised when an authenticated principal lacks an active authorization."""
+
+    status_code = 403
+    error_code = "forbidden"
+    detail = "The principal is not authorized for this operation."
+
 
 @dataclass(frozen=True)
 class AuthContext:
+    """Server-derived identity and tenant scope for one request."""
+
+    user_id: str
     actor_id: str
     tenant_id: str
+    role: str
+    allowed_node_ids: FrozenSet[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class User:
+    id: str
+    subject: str
+
+
+@dataclass(frozen=True)
+class Tenant:
+    id: str
+    name: str
+    node_label: str
+
+
+@dataclass(frozen=True)
+class Actor:
+    id: str
+    user_id: str
+    display_name: str
+
+
+@dataclass(frozen=True)
+class Membership:
+    actor_id: str
+    tenant_id: str
+    role: str
+    active: bool = True
+    allowed_node_ids: FrozenSet[str] = frozenset()
+
+
+@dataclass
+class Session:
+    id: str
+    user_id: str
+    actor_id: str
+    tenant_id: str
+    token_hash: str
+    expires_at: datetime
+    revoked_at: Optional[datetime] = None
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class IdentityStore:
+    """Server-owned synthetic identity and session repository."""
+
+    def __init__(
+        self,
+        users: Iterable[User] = (),
+        tenants: Iterable[Tenant] = (),
+        actors: Iterable[Actor] = (),
+        memberships: Iterable[Membership] = (),
+    ) -> None:
+        self.users: Dict[str, User] = {item.id: item for item in users}
+        self.tenants: Dict[str, Tenant] = {item.id: item for item in tenants}
+        self.actors: Dict[str, Actor] = {item.id: item for item in actors}
+        self.memberships: Dict[tuple[str, str], Membership] = {
+            (item.actor_id, item.tenant_id): item for item in memberships
+        }
+        self.sessions: Dict[str, Session] = {}
+
+    def issue_session(
+        self,
+        user_id: str,
+        actor_id: str,
+        tenant_id: str,
+        *,
+        ttl: timedelta = timedelta(hours=1),
+        now: Optional[datetime] = None,
+        token: Optional[str] = None,
+    ) -> str:
+        """Issue an opaque session only for an existing active membership."""
+
+        actor = self.actors.get(actor_id)
+        membership = self.memberships.get((actor_id, tenant_id))
+        if user_id not in self.users or actor is None or actor.user_id != user_id:
+            raise Forbidden()
+        if membership is None or not membership.active:
+            raise Forbidden()
+        raw_token = token or secrets.token_urlsafe(32)
+        issued_at = now or _utc_now()
+        session = Session(
+            id=secrets.token_hex(16),
+            user_id=user_id,
+            actor_id=actor_id,
+            tenant_id=tenant_id,
+            token_hash=_hash_token(raw_token),
+            expires_at=issued_at + ttl,
+        )
+        self.sessions[session.token_hash] = session
+        return raw_token
+
+    def revoke_session(self, token: str, *, now: Optional[datetime] = None) -> None:
+        """Revoke a known session without revealing whether an unknown token exists."""
+
+        session = self.sessions.get(_hash_token(token))
+        if session is not None:
+            session.revoked_at = now or _utc_now()
+
+    def resolve_session(self, token: Optional[str], *, now: Optional[datetime] = None) -> AuthContext:
+        """Resolve one valid session into server-owned actor and tenant context."""
+
+        if not token:
+            raise InvalidSession()
+        session = self.sessions.get(_hash_token(token))
+        current = now or _utc_now()
+        if session is None or session.revoked_at is not None or session.expires_at <= current:
+            raise InvalidSession()
+        actor = self.actors.get(session.actor_id)
+        membership = self.memberships.get((session.actor_id, session.tenant_id))
+        if actor is None or membership is None or not membership.active:
+            raise InvalidSession()
+        if actor.user_id != session.user_id:
+            raise InvalidSession()
+        return AuthContext(
+            user_id=session.user_id,
+            actor_id=session.actor_id,
+            tenant_id=session.tenant_id,
+            role=membership.role,
+            allowed_node_ids=membership.allowed_node_ids,
+        )
+
+
+def bearer_token(authorization: Optional[str]) -> str:
+    """Extract a Bearer token without exposing parsing details in errors."""
+
+    if authorization is None:
+        raise InvalidSession()
+    scheme, separator, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not separator or not token.strip():
+        raise InvalidSession()
+    return token.strip()
+
+
+def fastapi_context(store: IdentityStore) -> Callable[..., AuthContext]:
+    """Build a FastAPI dependency backed by a server-side store."""
+
+    from fastapi import Header
+
+    def dependency(authorization: Optional[str] = Header(default=None)) -> AuthContext:
+        return store.resolve_session(bearer_token(authorization))
+
+    return dependency
+
+
+def synthetic_identity_store() -> IdentityStore:
+    """Create deterministic identities used by API and unit smoke tests."""
+
+    users = [
+        User("u_methodist_admin", "synthetic:methodist-admin"),
+        User("u_pentecostal_lead", "synthetic:pentecostal-lead"),
+        User("u_association_admin", "synthetic:association-admin"),
+    ]
+    tenants = [
+        Tenant("t_methodist", "Methodist Ghana", "society"),
+        Tenant("t_pentecostal", "Pentecostal Ghana", "branch"),
+        Tenant("t_association", "Community Association", "chapter"),
+    ]
+    actors = [
+        Actor("a_m_admin", "u_methodist_admin", "Methodist administrator"),
+        Actor("a_p_branch_a", "u_pentecostal_lead", "Pentecostal branch lead"),
+        Actor("a_p_branch_b", "u_pentecostal_lead", "Pentecostal branch lead B"),
+        Actor("a_c_admin", "u_association_admin", "Association administrator"),
+    ]
+    memberships = [
+        Membership("a_m_admin", "t_methodist", "tenant_admin"),
+        Membership("a_p_branch_a", "t_pentecostal", "branch_lead", allowed_node_ids=frozenset({"n_p_branch_a"})),
+        Membership("a_p_branch_b", "t_pentecostal", "branch_lead", allowed_node_ids=frozenset({"n_p_branch_b"})),
+        Membership("a_c_admin", "t_association", "tenant_admin"),
+    ]
+    return IdentityStore(users, tenants, actors, memberships)
 
 
 def resolve_context(x_actor_id: str, x_tenant_id: str) -> AuthContext:
-    expected_tenants = {
-        "a_m_admin": "t_methodist",
-        "a_p_branch_a": "t_pentecostal",
-        "a_p_branch_b": "t_pentecostal",
-        "a_c_admin": "t_association",
-    }
-    if expected_tenants.get(x_actor_id) != x_tenant_id:
+    """Resolve legacy synthetic headers for tests only; never use in the API."""
+
+    store = synthetic_identity_store()
+    actor = store.actors.get(x_actor_id)
+    if actor is None:
         raise ValueError("Actor is not authorized for tenant context")
-    return AuthContext(actor_id=x_actor_id, tenant_id=x_tenant_id)
-
-
-def fastapi_context():
-    from fastapi import Header, HTTPException
-
-    def dependency(
-        x_actor_id: str = Header(..., alias="X-Actor-Id"),
-        x_tenant_id: str = Header(..., alias="X-Tenant-Id"),
-    ) -> AuthContext:
-        try:
-            return resolve_context(x_actor_id, x_tenant_id)
-        except ValueError as error:
-            raise HTTPException(status_code=403, detail=str(error))
-
-    return dependency
+    try:
+        token = store.issue_session(actor.user_id, actor.id, x_tenant_id, token="synthetic-header")
+        return store.resolve_session(token)
+    except Forbidden as error:
+        raise ValueError("Actor is not authorized for tenant context") from error
