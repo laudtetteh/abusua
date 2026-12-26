@@ -11,7 +11,8 @@ This repository is implementing the first deterministic slice from MethodistCRM 
 5. reviewable people/household import preview;
 6. provenance-preserving, tenant-filtered retrieval;
 7. constrained report planning, approval-bound export, and audit events;
-8. adversarial tests before AI or external side effects.
+8. synthetic safety evaluation corpus and CI execution;
+9. adversarial tests before AI or external side effects.
 
 The implementation is intentionally framework-neutral. Selecting FastAPI versus Django, a relational engine, a vector store, and deployment providers remains a later evidence-based decision.
 
@@ -26,10 +27,12 @@ The implementation is intentionally framework-neutral. Selecting FastAPI versus 
 - A report plan is typed and scope-checked before approval.
 - An export approval is bound to the exact reviewed plan hash.
 - Approved and denied actions have attributable correlation IDs.
+- Retrieval safety cases are reproducible without external model calls.
 
 ## Next slices
 
 - typed natural-language report preview;
 - approval-bound follow-up creation;
+- evaluation corpus and model-adapter contract;
 - adversarial prompt-injection and confused-deputy tests;
 - disposable staging run with synthetic data only.
