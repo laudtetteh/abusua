@@ -8,6 +8,8 @@
 
 **Security qualification:** PostgreSQL RLS is not a substitute for application authorization. PostgreSQL superusers and roles with `BYPASSRLS` can bypass row security, and policies must be tested with the actual application role. The API must resolve tenant/scope context, enforce policy, and set a transaction-local database context before queries.
 
+The spike now validates actor-plus-tenant context in the API and applies actor node scope in PostgreSQL RLS. The current headers are synthetic test stand-ins, not production authentication.
+
 **Database qualification:** PostgreSQL is the successor baseline, not a claim that the legacy Laravel database should be converted immediately. MethodistCRM remains a separate behavioral reference; production migration and coexistence require profiling, ownership contracts, and rehearsed data migration.
 
 **Rejected for now:** MySQL compatibility as the successor default, because the successor is greenfield and needs a tested defense-in-depth tenant model; SQLite as a staging/production database, because it does not represent the concurrent pooled relational deployment; Redis as a day-one dependency, because the spike has not demonstrated a job/cache/rate-limit requirement.
