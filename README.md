@@ -2,7 +2,7 @@
 
 An AI-native, multi-tenant community operations platform, beginning with a synthetic architecture spike.
 
-The current spike deliberately starts with deterministic tenant context, configurable organization vocabulary, scoped authorization, and portable exports. It uses only the Python standard library so the architecture can be tested before a framework or database is selected.
+The current spike covers deterministic tenant and actor context, configurable organization vocabulary, scoped authorization, safe imports and retrieval, approval-bound reporting, audit events, model-boundary validation, and a minimal FastAPI/PostgreSQL boundary. The domain core remains dependency-light so the security architecture can be tested independently from external model calls and production integrations.
 
 ## Run the spike
 
@@ -17,12 +17,16 @@ python3 -m unittest discover -s tests -v
 - Tenant and organization-scope authorization
 - Cross-tenant denial tests
 - Tenant-safe portable export
+- Reviewable import preview and provenance-preserving retrieval
+- Constrained report planning, approval-bound export, and audit events
+- Deterministic model-adapter and safety-evaluation boundaries
+- Minimal FastAPI/SQLAlchemy API boundary against PostgreSQL
 
-AI retrieval, report planning, approvals, audit events, and staging deployment are subsequent spike slices. See [`docs/ARCHITECTURE_SPIKE.md`](docs/ARCHITECTURE_SPIKE.md).
+The repository remains synthetic and provider-free; no production environment or external model calls are included. The detailed architecture and staging records are Rig-managed at `$RIG_DIR/docs/ARCHITECTURE_SPIKE.md`.
 
 ## Working runtime baseline
 
-The selected successor baseline is Python 3.12/FastAPI, Next.js, PostgreSQL, and SQLAlchemy/Alembic. The current repository still keeps the spike dependency-light; see [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md).
+The selected successor baseline is Python 3.12/FastAPI, Next.js, PostgreSQL, and SQLAlchemy/Alembic. The current repository still keeps the spike dependency-light; see `$RIG_DIR/docs/ARCHITECTURE_DECISIONS.md`.
 
 ```bash
 make postgres-smoke
