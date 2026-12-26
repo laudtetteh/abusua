@@ -67,6 +67,20 @@ class TenantRepository:
             for person in sorted(people, key=lambda item: item.id)
         ]
 
+    def export_people_for_nodes(self, actor: Actor, node_ids: set) -> List[Dict[str, str]]:
+        if actor.role == "tenant_admin":
+            allowed_nodes = node_ids
+        else:
+            allowed_nodes = node_ids.intersection(actor.allowed_node_ids)
+        people = [
+            person for person in self.people.values()
+            if person.tenant_id == actor.tenant_id and person.node_id in allowed_nodes
+        ]
+        return [
+            {"id": person.id, "tenant_id": person.tenant_id, "name": person.name, "node_id": person.node_id}
+            for person in sorted(people, key=lambda item: item.id)
+        ]
+
 
 def synthetic_fixture() -> Tuple[TenantRepository, Dict[str, Actor]]:
     tenants = [
