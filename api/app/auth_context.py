@@ -57,6 +57,7 @@ class Tenant:
 class Actor:
     id: str
     user_id: str
+    tenant_id: str
     display_name: str
 
 
@@ -120,7 +121,12 @@ class IdentityStore:
 
         actor = self.actors.get(actor_id)
         membership = self.memberships.get((actor_id, tenant_id))
-        if user_id not in self.users or actor is None or actor.user_id != user_id:
+        if (
+            user_id not in self.users
+            or actor is None
+            or actor.user_id != user_id
+            or actor.tenant_id != tenant_id
+        ):
             raise Forbidden()
         if membership is None or not membership.active:
             raise Forbidden()
@@ -155,10 +161,10 @@ class IdentityStore:
             raise InvalidSession()
         actor = self.actors.get(session.actor_id)
         membership = self.memberships.get((session.actor_id, session.tenant_id))
-        if actor is None or membership is None or not membership.active:
+        if actor is None or actor.user_id != session.user_id or actor.tenant_id != session.tenant_id:
             raise InvalidSession()
-        if actor.user_id != session.user_id:
-            raise InvalidSession()
+        if membership is None or not membership.active:
+            raise Forbidden()
         return AuthContext(
             user_id=session.user_id,
             actor_id=session.actor_id,
@@ -179,13 +185,21 @@ def bearer_token(authorization: Optional[str]) -> str:
     return token.strip()
 
 
-def fastapi_context(store: IdentityStore) -> Callable[..., AuthContext]:
+def require_role(context: AuthContext, required_role: Optional[str]) -> AuthContext:
+    """Enforce an endpoint role without exposing membership details."""
+
+    if required_role is not None and context.role != required_role:
+        raise Forbidden()
+    return context
+
+
+def fastapi_context(store: IdentityStore, required_role: Optional[str] = None) -> Callable[..., AuthContext]:
     """Build a FastAPI dependency backed by a server-side store."""
 
     from fastapi import Header
 
     def dependency(authorization: Optional[str] = Header(default=None)) -> AuthContext:
-        return store.resolve_session(bearer_token(authorization))
+        return require_role(store.resolve_session(bearer_token(authorization)), required_role)
 
     return dependency
 
@@ -204,10 +218,10 @@ def synthetic_identity_store() -> IdentityStore:
         Tenant("t_association", "Community Association", "chapter"),
     ]
     actors = [
-        Actor("a_m_admin", "u_methodist_admin", "Methodist administrator"),
-        Actor("a_p_branch_a", "u_pentecostal_lead", "Pentecostal branch lead"),
-        Actor("a_p_branch_b", "u_pentecostal_lead", "Pentecostal branch lead B"),
-        Actor("a_c_admin", "u_association_admin", "Association administrator"),
+        Actor("a_m_admin", "u_methodist_admin", "t_methodist", "Methodist administrator"),
+        Actor("a_p_branch_a", "u_pentecostal_lead", "t_pentecostal", "Pentecostal branch lead"),
+        Actor("a_p_branch_b", "u_pentecostal_lead", "t_pentecostal", "Pentecostal branch lead B"),
+        Actor("a_c_admin", "u_association_admin", "t_association", "Association administrator"),
     ]
     memberships = [
         Membership("a_m_admin", "t_methodist", "tenant_admin"),

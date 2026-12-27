@@ -35,7 +35,9 @@ CREATE TABLE actors (
     user_id text NOT NULL REFERENCES users(id),
     tenant_id text NOT NULL REFERENCES tenants(id),
     role text NOT NULL,
-    display_name text NOT NULL
+    display_name text NOT NULL,
+    UNIQUE (id, tenant_id),
+    UNIQUE (id, user_id)
 );
 
 CREATE TABLE memberships (
@@ -43,7 +45,8 @@ CREATE TABLE memberships (
     tenant_id text NOT NULL REFERENCES tenants(id),
     role_id text NOT NULL REFERENCES roles(id),
     active boolean NOT NULL DEFAULT true,
-    PRIMARY KEY (actor_id, tenant_id)
+    PRIMARY KEY (actor_id, tenant_id),
+    FOREIGN KEY (actor_id, tenant_id) REFERENCES actors(id, tenant_id)
 );
 
 CREATE TABLE sessions (
@@ -53,7 +56,9 @@ CREATE TABLE sessions (
     tenant_id text NOT NULL REFERENCES tenants(id),
     token_hash text NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL,
-    revoked_at timestamptz
+    revoked_at timestamptz,
+    FOREIGN KEY (actor_id, tenant_id) REFERENCES actors(id, tenant_id),
+    FOREIGN KEY (actor_id, user_id) REFERENCES actors(id, user_id)
 );
 
 CREATE TABLE actor_nodes (

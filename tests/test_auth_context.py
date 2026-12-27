@@ -5,6 +5,7 @@ from api.app.auth_context import (
     Forbidden,
     InvalidSession,
     bearer_token,
+    require_role,
     resolve_context,
     synthetic_identity_store,
 )
@@ -74,11 +75,44 @@ class AuthContextTests(unittest.TestCase):
             store.issue_session("u_methodist_admin", "a_m_admin", "t_methodist")
         self.assertEqual(error.exception.error_code, "forbidden")
 
+    def test_actor_cannot_issue_a_session_for_another_tenant(self):
+        store = synthetic_identity_store()
+        with self.assertRaises(Forbidden):
+            store.issue_session(
+                "u_pentecostal_lead",
+                "a_p_branch_a",
+                "t_methodist",
+                token="cross-tenant-session",
+            )
+
+    def test_deactivated_membership_is_authenticated_but_forbidden(self):
+        store = synthetic_identity_store()
+        token = store.issue_session(
+            "u_methodist_admin", "a_m_admin", "t_methodist", token="membership-disabled"
+        )
+        membership = store.memberships[("a_m_admin", "t_methodist")]
+        store.memberships[(membership.actor_id, membership.tenant_id)] = type(membership)(
+            membership.actor_id,
+            membership.tenant_id,
+            membership.role,
+            active=False,
+        )
+        with self.assertRaises(Forbidden) as error:
+            store.resolve_session(token)
+        self.assertEqual(error.exception.status_code, 403)
+
     def test_bearer_parser_rejects_malformed_credentials(self):
         self.assertEqual(bearer_token("Bearer abc"), "abc")
         for value in (None, "Basic abc", "Bearer", "Bearer   "):
             with self.assertRaises(InvalidSession):
                 bearer_token(value)
+
+    def test_required_role_allows_matching_role_and_denies_other_roles(self):
+        admin = resolve_context("a_m_admin", "t_methodist")
+        lead = resolve_context("a_p_branch_a", "t_pentecostal")
+        self.assertIs(require_role(admin, "tenant_admin"), admin)
+        with self.assertRaises(Forbidden):
+            require_role(lead, "tenant_admin")
 
 
 if __name__ == "__main__":

@@ -34,3 +34,6 @@ make postgres-smoke
 
 This starts a disposable PostgreSQL 16 container, verifies tenant row security with the non-admin application role, and removes the container/volume on exit.
 AI-native, multi-tenant community operations platform spike
+
+Abusua is a Ghana-first SaaS for churches and other community organizations.
+The primary product domain is [abusua.net](https://abusua.net/).

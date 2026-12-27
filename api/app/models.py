@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Table, Column
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, ForeignKeyConstraint, String, Table, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -50,23 +50,33 @@ class Actor(Base):
     role: Mapped[str] = mapped_column(String, nullable=False)
     display_name: Mapped[str] = mapped_column(String, nullable=False)
 
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id"),
+        UniqueConstraint("id", "user_id"),
+    )
+
 
 membership_nodes = Table(
     "membership_nodes",
     Base.metadata,
-    Column("actor_id", String, ForeignKey("actors.id"), primary_key=True),
-    Column("tenant_id", String, ForeignKey("tenants.id"), primary_key=True),
+    Column("actor_id", String, primary_key=True),
+    Column("tenant_id", String, primary_key=True),
     Column("node_id", String, ForeignKey("organization_nodes.id"), primary_key=True),
+    ForeignKeyConstraint(["actor_id", "tenant_id"], ["memberships.actor_id", "memberships.tenant_id"]),
 )
 
 
 class Membership(Base):
     __tablename__ = "memberships"
 
-    actor_id: Mapped[str] = mapped_column(ForeignKey("actors.id"), primary_key=True)
+    actor_id: Mapped[str] = mapped_column(String, primary_key=True)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
     role_id: Mapped[str] = mapped_column(ForeignKey("roles.id"), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["actor_id", "tenant_id"], ["actors.id", "actors.tenant_id"]),
+    )
 
 
 class Session(Base):
@@ -74,8 +84,13 @@ class Session(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
-    actor_id: Mapped[str] = mapped_column(ForeignKey("actors.id"), nullable=False)
+    actor_id: Mapped[str] = mapped_column(String, nullable=False)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
     token_hash: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["actor_id", "tenant_id"], ["actors.id", "actors.tenant_id"]),
+        ForeignKeyConstraint(["actor_id", "user_id"], ["actors.id", "actors.user_id"]),
+    )
