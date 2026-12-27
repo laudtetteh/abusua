@@ -2,7 +2,7 @@
 
 An AI-native, multi-tenant community operations platform, beginning with a synthetic architecture spike.
 
-The current spike deliberately starts with deterministic tenant context, configurable organization vocabulary, scoped authorization, and portable exports. It uses only the Python standard library so the architecture can be tested before a framework or database is selected.
+The current spike covers deterministic tenant and actor context, configurable organization vocabulary, scoped authorization, safe imports and retrieval, approval-bound reporting, audit events, model-boundary validation, and a minimal FastAPI/PostgreSQL boundary. The domain core remains dependency-light so the security architecture can be tested independently from external model calls and production integrations.
 
 ## Run the spike
 
@@ -17,8 +17,23 @@ python3 -m unittest discover -s tests -v
 - Tenant and organization-scope authorization
 - Cross-tenant denial tests
 - Tenant-safe portable export
+- Reviewable import preview and provenance-preserving retrieval
+- Constrained report planning, approval-bound export, and audit events
+- Deterministic model-adapter and safety-evaluation boundaries
+- Minimal FastAPI/SQLAlchemy API boundary against PostgreSQL
 
-AI retrieval, report planning, approvals, audit events, and staging deployment are subsequent spike slices. Durable product and architecture documentation is maintained in the project Rig docs, beginning with `$RIG_DIR/docs/INDEX.md` and `$RIG_DIR/docs/architecture/ARCHITECTURE_SPIKE.md`.
+The repository remains synthetic and provider-free; no production environment or external model calls are included. The detailed architecture and staging records are Rig-managed at `$RIG_DIR/docs/INDEX.md`.
+
+## Working runtime baseline
+
+The selected successor baseline is Python 3.12/FastAPI, Next.js, PostgreSQL, and SQLAlchemy/Alembic. The current repository still keeps the spike dependency-light; see `$RIG_DIR/docs/ARCHITECTURE_DECISIONS.md`.
+
+```bash
+make postgres-smoke
+```
+
+This starts a disposable PostgreSQL 16 container, verifies tenant row security with the non-admin application role, and removes the container/volume on exit.
+AI-native, multi-tenant community operations platform spike
 
 Abusua is a Ghana-first SaaS for churches and other community organizations.
 The primary product domain is [abusua.net](https://abusua.net/).
