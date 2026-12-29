@@ -4,7 +4,7 @@ from logging.config import fileConfig
 import os
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 from app.models import Base
 
@@ -35,6 +35,19 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
+            runtime_password = os.environ.get("APP_RUNTIME_CREDENTIAL")
+            if runtime_password:
+                connection.execute(
+                    text("SELECT set_config('abusua.app_runtime_password', :password, false)"),
+                    {"password": runtime_password},
+                )
+            context_secret = os.environ.get("APP_CONTEXT_SECRET", "")
+            if not context_secret or not context_secret.strip():
+                raise RuntimeError("APP_CONTEXT_SECRET is required for online migrations")
+            connection.execute(
+                text("SELECT set_config('abusua.app_context_secret', :secret, false)"),
+                {"secret": context_secret},
+            )
             context.run_migrations()
 
 

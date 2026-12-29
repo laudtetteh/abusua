@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
-from spike.tenant_core import Actor
+from spike.tenant_core import Actor, actor_can_access_node
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ def retrieve(query: str, actor: Actor, documents: Sequence[Document]) -> Retriev
     for document in documents:
         if document.tenant_id != actor.tenant_id:
             continue
-        if actor.role != "tenant_admin" and document.node_id not in actor.allowed_node_ids:
+        if not actor_can_access_node(actor, document.node_id):
             continue
         score = len(query_tokens & _tokens(document.title + " " + document.content))
         if score:

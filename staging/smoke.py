@@ -13,8 +13,7 @@ def run() -> dict:
     methodist = actors["methodist_admin"]
     import_result = preview_people_csv(
         "id,name,node_id\nnew,New Person,n_m_circuit\nbad,,n_m_circuit\n",
-        methodist.tenant_id,
-        {"n_m_society", "n_m_circuit"},
+        methodist,
         repository.people.values(),
     )
     report = plan_people_report("show people", methodist, ["n_m_society", "n_m_circuit"])

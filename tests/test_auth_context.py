@@ -2,8 +2,12 @@ from datetime import datetime, timedelta, timezone
 import unittest
 
 from api.app.auth_context import (
+    Actor,
     Forbidden,
     InvalidSession,
+    IdentityStore,
+    Membership,
+    User,
     bearer_token,
     require_role,
     resolve_context,
@@ -18,6 +22,31 @@ class AuthContextTests(unittest.TestCase):
         self.assertEqual(context.tenant_id, "t_pentecostal")
         self.assertEqual(context.user_id, "u_pentecostal_lead")
         self.assertEqual(context.role, "branch_lead")
+
+    def test_resolved_context_carries_server_owned_tenant_and_delegated_scope(self):
+        context = resolve_context("a_m_admin", "t_methodist")
+        self.assertEqual(context.tenant_node_ids, {"n_m_society", "n_m_circuit"})
+        self.assertEqual(context.allowed_node_ids, {"n_m_society", "n_m_circuit"})
+
+    def test_malformed_membership_scope_fails_closed_at_store_boundary(self):
+        with self.assertRaises(ValueError):
+            IdentityStore(
+                memberships=[
+                    Membership(
+                        "a_m_admin", "t_methodist", "tenant_admin",
+                        tenant_node_ids=frozenset({"n_p_branch_a"}),
+                        allowed_node_ids=frozenset({"n_p_branch_a"}),
+                    )
+                ]
+            )
+
+    def test_unknown_tenant_fails_closed_at_store_boundary(self):
+        with self.assertRaises(ValueError):
+            IdentityStore(
+                users=[User("u_unknown", "subject")],
+                actors=[Actor("a_unknown", "u_unknown", "t_unknown", "Unknown")],
+                memberships=[Membership("a_unknown", "t_unknown", "tenant_admin")],
+            )
 
     def test_mismatched_actor_and_tenant_are_rejected(self):
         with self.assertRaises(ValueError):

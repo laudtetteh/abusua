@@ -37,6 +37,7 @@ class AuthContext:
     actor_id: str
     tenant_id: str
     role: str
+    tenant_node_ids: FrozenSet[str] = frozenset()
     allowed_node_ids: FrozenSet[str] = frozenset()
 
 
@@ -67,6 +68,7 @@ class Membership:
     tenant_id: str
     role: str
     active: bool = True
+    tenant_node_ids: FrozenSet[str] = frozenset()
     allowed_node_ids: FrozenSet[str] = frozenset()
 
 
@@ -89,6 +91,23 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+SYNTHETIC_TENANT_NODE_IDS = {
+    "t_methodist": frozenset({"n_m_society", "n_m_circuit"}),
+    "t_pentecostal": frozenset({"n_p_branch_a", "n_p_branch_b"}),
+    "t_association": frozenset({"n_c_chapter"}),
+}
+
+
+def _valid_membership_scope(membership: Membership) -> bool:
+    known_nodes = SYNTHETIC_TENANT_NODE_IDS.get(membership.tenant_id, frozenset())
+    return (
+        membership.tenant_id in SYNTHETIC_TENANT_NODE_IDS
+        and
+        membership.tenant_node_ids.issubset(known_nodes)
+        and membership.allowed_node_ids.issubset(membership.tenant_node_ids)
+    )
+
+
 class IdentityStore:
     """Server-owned synthetic identity and session repository."""
 
@@ -105,6 +124,8 @@ class IdentityStore:
         self.memberships: Dict[tuple[str, str], Membership] = {
             (item.actor_id, item.tenant_id): item for item in memberships
         }
+        if not all(_valid_membership_scope(item) for item in self.memberships.values()):
+            raise ValueError("membership scope is not part of the server-owned synthetic tenant directory")
         self.sessions: Dict[str, Session] = {}
 
     def issue_session(
@@ -129,6 +150,8 @@ class IdentityStore:
         ):
             raise Forbidden()
         if membership is None or not membership.active:
+            raise Forbidden()
+        if not _valid_membership_scope(membership):
             raise Forbidden()
         raw_token = token or secrets.token_urlsafe(32)
         issued_at = now or _utc_now()
@@ -165,11 +188,14 @@ class IdentityStore:
             raise InvalidSession()
         if membership is None or not membership.active:
             raise Forbidden()
+        if not _valid_membership_scope(membership):
+            raise InvalidSession()
         return AuthContext(
             user_id=session.user_id,
             actor_id=session.actor_id,
             tenant_id=session.tenant_id,
             role=membership.role,
+            tenant_node_ids=membership.tenant_node_ids,
             allowed_node_ids=membership.allowed_node_ids,
         )
 
@@ -224,10 +250,26 @@ def synthetic_identity_store() -> IdentityStore:
         Actor("a_c_admin", "u_association_admin", "t_association", "Association administrator"),
     ]
     memberships = [
-        Membership("a_m_admin", "t_methodist", "tenant_admin"),
-        Membership("a_p_branch_a", "t_pentecostal", "branch_lead", allowed_node_ids=frozenset({"n_p_branch_a"})),
-        Membership("a_p_branch_b", "t_pentecostal", "branch_lead", allowed_node_ids=frozenset({"n_p_branch_b"})),
-        Membership("a_c_admin", "t_association", "tenant_admin"),
+        Membership(
+            "a_m_admin", "t_methodist", "tenant_admin",
+            tenant_node_ids=frozenset({"n_m_society", "n_m_circuit"}),
+            allowed_node_ids=frozenset({"n_m_society", "n_m_circuit"}),
+        ),
+        Membership(
+            "a_p_branch_a", "t_pentecostal", "branch_lead",
+            tenant_node_ids=frozenset({"n_p_branch_a", "n_p_branch_b"}),
+            allowed_node_ids=frozenset({"n_p_branch_a"}),
+        ),
+        Membership(
+            "a_p_branch_b", "t_pentecostal", "branch_lead",
+            tenant_node_ids=frozenset({"n_p_branch_a", "n_p_branch_b"}),
+            allowed_node_ids=frozenset({"n_p_branch_b"}),
+        ),
+        Membership(
+            "a_c_admin", "t_association", "tenant_admin",
+            tenant_node_ids=frozenset({"n_c_chapter"}),
+            allowed_node_ids=frozenset({"n_c_chapter"}),
+        ),
     ]
     return IdentityStore(users, tenants, actors, memberships)
 
