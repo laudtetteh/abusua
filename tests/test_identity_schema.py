@@ -51,6 +51,8 @@ class IdentitySchemaTests(unittest.TestCase):
         migration = (ROOT / "api" / "alembic" / "versions" / "002_tenant_scope_integrity.py").read_text()
         app = (ROOT / "api" / "app" / "main.py").read_text()
         runtime_init = (ROOT / "db" / "init" / "999_runtime_secrets.sh").read_text()
+        compose = (ROOT / "docker-compose.yml").read_text()
+        migration_service = compose.split("  migration:\n", 1)[1].split("\nvolumes:\n", 1)[0]
         self.assertIn("APP_CONTEXT_SECRET is required for online migrations", env)
         self.assertIn("APP_CONTEXT_SECRET is required to initialize app_context_secret", migration)
         self.assertIn("does not match the existing database context secret; rotate explicitly", migration)
@@ -60,6 +62,7 @@ class IdentitySchemaTests(unittest.TestCase):
         self.assertIn("APP_CONTEXT_SECRET must contain non-whitespace characters", runtime_init)
         self.assertLess(runtime_init.index("BEGIN;"), runtime_init.index("CREATE ROLE app_runtime"))
         self.assertIn("COMMIT;", runtime_init)
+        self.assertIn("APP_RUNTIME_CREDENTIAL: ${APP_RUNTIME_CREDENTIAL:?set APP_RUNTIME_CREDENTIAL in .env}", migration_service)
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ services:
     environment:
       MIGRATION_DATABASE_URL: postgresql+psycopg://spike_admin@db:5432/community_ops_spike
       PGPASSWORD: ${SPIKE_ADMIN_CREDENTIAL:?set SPIKE_ADMIN_CREDENTIAL in .env}
+      APP_RUNTIME_CREDENTIAL: ${APP_RUNTIME_CREDENTIAL:?set APP_RUNTIME_CREDENTIAL in .env}
       APP_CONTEXT_SECRET: ${APP_CONTEXT_SECRET:?set APP_CONTEXT_SECRET in .env}
     depends_on:
       db:

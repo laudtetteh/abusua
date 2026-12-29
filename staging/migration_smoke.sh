@@ -87,6 +87,22 @@ END $$;
 SQL
 echo "PASS Alembic head revision committed"
 
+run_migration stamp 001_identity_session_contract >/dev/null
+"${compose[@]}" exec -T db psql -U spike_admin -d community_ops_spike -v ON_ERROR_STOP=1 <<'SQL'
+REVOKE app_user FROM app_runtime;
+DROP ROLE app_runtime;
+SQL
+run_migration upgrade head >/dev/null
+"${compose[@]}" exec -T db psql -U spike_admin -d community_ops_spike -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime') THEN
+        RAISE EXCEPTION 'Alembic did not recreate app_runtime on a pre-initializer database';
+    END IF;
+END $$;
+SQL
+echo "PASS Alembic recreated app_runtime without the runtime initializer"
+
 expect_downgrade_refused() {
   local target="$1"
   local output
