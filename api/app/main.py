@@ -1,6 +1,8 @@
 """FastAPI boundary for synthetic tenant reads."""
 
 import os
+import hashlib
+import hmac
 from typing import Dict, List
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -10,10 +12,21 @@ from sqlalchemy import create_engine, text
 from app.auth_context import AuthContext, AuthError, fastapi_context, synthetic_identity_store
 
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql+psycopg://app_user:app-spike-only@localhost:55432/community_ops_spike")
+DATABASE_URL = os.environ["DATABASE_URL"]
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 app = FastAPI(title="Community Ops Platform Spike", version="0.1.0")
 identity_store = synthetic_identity_store()
+APP_CONTEXT_SECRET = os.environ["APP_CONTEXT_SECRET"]
+if not APP_CONTEXT_SECRET or not APP_CONTEXT_SECRET.strip():
+    raise RuntimeError("APP_CONTEXT_SECRET must contain non-whitespace characters")
+
+
+def context_proof(tenant_id: str, actor_id: str) -> str:
+    return hmac.new(
+        APP_CONTEXT_SECRET.encode(),
+        f"{tenant_id}:{actor_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
 SYNTHETIC_SESSION_TOKENS = {
     "a_m_admin": identity_store.issue_session(
         "u_methodist_admin", "a_m_admin", "t_methodist", token="synthetic-session-methodist"
@@ -54,12 +67,17 @@ def people(context: AuthContext = Depends(fastapi_context(identity_store))) -> L
     client-supplied identity headers.
     """
 
-    with engine.begin() as connection:
-        connection.execute(
-            text("SELECT set_config('app.tenant_id', :tenant_id, true), set_config('app.actor_id', :actor_id, true)"),
-            {"tenant_id": context.tenant_id, "actor_id": context.actor_id},
-        )
-        rows = connection.execute(text("SELECT id, tenant_id, node_id, name FROM people ORDER BY id")).mappings().all()
+    with engine.connect() as connection:
+        try:
+            with connection.begin():
+                connection.execute(
+                    text("SELECT set_app_context(:tenant_id, :actor_id, :proof)"),
+                    {"tenant_id": context.tenant_id, "actor_id": context.actor_id, "proof": context_proof(context.tenant_id, context.actor_id)},
+                )
+                rows = connection.execute(text("SELECT id, tenant_id, node_id, name FROM people ORDER BY id")).mappings().all()
+        finally:
+            with connection.begin():
+                connection.execute(text("SELECT clear_app_context()"))
     if not rows:
         raise HTTPException(status_code=404, detail="Not found")
     return [dict(row) for row in rows]
@@ -69,15 +87,20 @@ def people(context: AuthContext = Depends(fastapi_context(identity_store))) -> L
 def person(person_id: str, context: AuthContext = Depends(fastapi_context(identity_store))) -> Dict[str, str]:
     """Return one person or a non-enumerating not-found response."""
 
-    with engine.begin() as connection:
-        connection.execute(
-            text("SELECT set_config('app.tenant_id', :tenant_id, true), set_config('app.actor_id', :actor_id, true)"),
-            {"tenant_id": context.tenant_id, "actor_id": context.actor_id},
-        )
-        row = connection.execute(
-            text("SELECT id, tenant_id, node_id, name FROM people WHERE id = :person_id"),
-            {"person_id": person_id},
-        ).mappings().first()
+    with engine.connect() as connection:
+        try:
+            with connection.begin():
+                connection.execute(
+                    text("SELECT set_app_context(:tenant_id, :actor_id, :proof)"),
+                    {"tenant_id": context.tenant_id, "actor_id": context.actor_id, "proof": context_proof(context.tenant_id, context.actor_id)},
+                )
+                row = connection.execute(
+                    text("SELECT id, tenant_id, node_id, name FROM people WHERE id = :person_id"),
+                    {"person_id": person_id},
+                ).mappings().first()
+        finally:
+            with connection.begin():
+                connection.execute(text("SELECT clear_app_context()"))
     if row is None:
         raise HTTPException(status_code=404, detail="Not found")
     return dict(row)
