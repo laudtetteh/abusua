@@ -1,4 +1,4 @@
-.PHONY: test eval staging-smoke postgres-smoke api-smoke migration-smoke migrate
+.PHONY: test eval staging-smoke postgres-smoke api-smoke migration-smoke web-smoke migrate
 
 test:
 	python3 -m unittest discover -s tests -v
@@ -17,6 +17,9 @@ migration-smoke:
 
 api-smoke:
 	bash staging/api_smoke.sh
+
+web-smoke:
+	bash staging/web_smoke.sh
 
 migrate:
 	docker compose --env-file .env run --rm migration alembic upgrade head
