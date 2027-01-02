@@ -119,37 +119,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Remove derived session/membership objects without deleting identity roots.
+    """Preserve the shared synthetic baseline during downgrade.
 
-    Users, roles, actor columns, and their uniqueness constraints are retained
-    because they may have upgraded a shared baseline. This conservative policy
-    avoids deleting account data or weakening the actor tenant binding during a
-    downgrade.
+    The initialized baseline owns the identity/session tables and their RLS
+    context boundary. A destructive downgrade would either delete shared
+    synthetic data or restore mutable-GUC authorization, so this migration is
+    intentionally non-destructive.
     """
 
-    op.execute(
-        """
-        DROP POLICY IF EXISTS people_tenant_isolation ON people;
-        DROP TABLE IF EXISTS sessions;
-        DROP TABLE IF EXISTS membership_nodes;
-        DROP TABLE IF EXISTS memberships;
-        CREATE POLICY people_tenant_isolation ON people
-            FOR SELECT TO app_user
-            USING (
-                tenant_id = current_setting('app.tenant_id', true)
-                AND (
-                    EXISTS (
-                        SELECT 1 FROM actors
-                        WHERE actors.id = current_setting('app.actor_id', true)
-                          AND actors.tenant_id = people.tenant_id
-                          AND actors.role = 'tenant_admin'
-                    )
-                    OR EXISTS (
-                        SELECT 1 FROM actor_nodes
-                        WHERE actor_nodes.actor_id = current_setting('app.actor_id', true)
-                          AND actor_nodes.node_id = people.node_id
-                    )
-                )
-            );
-        """
+    raise RuntimeError(
+        "001_identity_session_contract is a shared synthetic baseline and "
+        "cannot be downgraded safely; recreate the disposable database instead"
     )

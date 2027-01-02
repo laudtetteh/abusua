@@ -4,9 +4,11 @@ services:
     environment:
       POSTGRES_DB: community_ops_spike
       POSTGRES_USER: spike_admin
-      POSTGRES_PASSWORD: local-spike-only
-    ports:
-      - "55432:5432"
+      POSTGRES_PASSWORD: ${SPIKE_ADMIN_CREDENTIAL:?set SPIKE_ADMIN_CREDENTIAL in .env}
+      APP_RUNTIME_CREDENTIAL: ${APP_RUNTIME_CREDENTIAL:?set APP_RUNTIME_CREDENTIAL in .env}
+      APP_CONTEXT_SECRET: ${APP_CONTEXT_SECRET:?set APP_CONTEXT_SECRET in .env}
+    # Keep the synthetic database on the Compose network; do not expose the
+    # app_user RLS boundary to the host or a public interface.
     volumes:
       - spike-postgres:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -21,12 +23,27 @@ services:
       context: .
       dockerfile: api/Dockerfile
     environment:
-      DATABASE_URL: postgresql+psycopg://app_user:app-spike-only@db:5432/community_ops_spike
+      DATABASE_URL: postgresql+psycopg://app_runtime@db:5432/community_ops_spike
+      PGPASSWORD: ${APP_RUNTIME_CREDENTIAL:?set APP_RUNTIME_CREDENTIAL in .env}
+      APP_CONTEXT_SECRET: ${APP_CONTEXT_SECRET:?set APP_CONTEXT_SECRET in .env}
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "58000:8000"
+
+  migration:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://spike_admin@db:5432/community_ops_spike
+      PGPASSWORD: ${SPIKE_ADMIN_CREDENTIAL:?set SPIKE_ADMIN_CREDENTIAL in .env}
+      APP_RUNTIME_CREDENTIAL: ${APP_RUNTIME_CREDENTIAL:?set APP_RUNTIME_CREDENTIAL in .env}
+      APP_CONTEXT_SECRET: ${APP_CONTEXT_SECRET:?set APP_CONTEXT_SECRET in .env}
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   spike-postgres:
