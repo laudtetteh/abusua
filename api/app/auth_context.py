@@ -124,6 +124,18 @@ class IdentityStore:
         self.memberships: Dict[tuple[str, str], Membership] = {
             (item.actor_id, item.tenant_id): item for item in memberships
         }
+        if not all(
+            actor.user_id in self.users and actor.tenant_id in self.tenants
+            for actor in self.actors.values()
+        ):
+            raise ValueError("actor references a missing server-owned user or tenant")
+        if not all(
+            membership.actor_id in self.actors
+            and membership.tenant_id in self.tenants
+            and self.actors[membership.actor_id].tenant_id == membership.tenant_id
+            for membership in self.memberships.values()
+        ):
+            raise ValueError("membership references a missing or mismatched server-owned identity")
         if not all(_valid_membership_scope(item) for item in self.memberships.values()):
             raise ValueError("membership scope is not part of the server-owned synthetic tenant directory")
         self.sessions: Dict[str, Session] = {}
@@ -144,12 +156,18 @@ class IdentityStore:
         membership = self.memberships.get((actor_id, tenant_id))
         if (
             user_id not in self.users
+            or tenant_id not in self.tenants
             or actor is None
             or actor.user_id != user_id
             or actor.tenant_id != tenant_id
         ):
             raise Forbidden()
-        if membership is None or not membership.active:
+        if (
+            membership is None
+            or membership.actor_id != actor_id
+            or membership.tenant_id != tenant_id
+            or not membership.active
+        ):
             raise Forbidden()
         if not _valid_membership_scope(membership):
             raise Forbidden()
@@ -184,9 +202,20 @@ class IdentityStore:
             raise InvalidSession()
         actor = self.actors.get(session.actor_id)
         membership = self.memberships.get((session.actor_id, session.tenant_id))
-        if actor is None or actor.user_id != session.user_id or actor.tenant_id != session.tenant_id:
+        if (
+            session.user_id not in self.users
+            or session.tenant_id not in self.tenants
+            or actor is None
+            or actor.user_id != session.user_id
+            or actor.tenant_id != session.tenant_id
+        ):
             raise InvalidSession()
-        if membership is None or not membership.active:
+        if (
+            membership is None
+            or membership.actor_id != session.actor_id
+            or membership.tenant_id != session.tenant_id
+            or not membership.active
+        ):
             raise Forbidden()
         if not _valid_membership_scope(membership):
             raise InvalidSession()

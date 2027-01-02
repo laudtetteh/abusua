@@ -114,6 +114,45 @@ class AuthContextTests(unittest.TestCase):
                 token="cross-tenant-session",
             )
 
+    def test_missing_store_tenant_fails_closed_for_issue_and_resolution(self):
+        store = synthetic_identity_store()
+        token = store.issue_session(
+            "u_methodist_admin", "a_m_admin", "t_methodist", token="missing-tenant"
+        )
+        del store.tenants["t_methodist"]
+        with self.assertRaises(Forbidden):
+            store.issue_session(
+                "u_methodist_admin", "a_m_admin", "t_methodist", token="missing-tenant-2"
+            )
+        with self.assertRaises(InvalidSession):
+            store.resolve_session(token)
+
+    def test_mutated_membership_identity_fails_closed_on_issue_and_resolution(self):
+        store = synthetic_identity_store()
+        token = store.issue_session(
+            "u_pentecostal_lead", "a_p_branch_a", "t_pentecostal", token="mismatched-membership"
+        )
+        store.memberships[("a_p_branch_a", "t_pentecostal")] = Membership(
+            "a_p_branch_b",
+            "t_pentecostal",
+            "tenant_admin",
+            tenant_node_ids=frozenset({"n_p_branch_a", "n_p_branch_b"}),
+            allowed_node_ids=frozenset({"n_p_branch_a", "n_p_branch_b"}),
+        )
+        with self.assertRaises(Forbidden):
+            store.issue_session("u_pentecostal_lead", "a_p_branch_a", "t_pentecostal")
+        with self.assertRaises(Forbidden):
+            store.resolve_session(token)
+
+    def test_removed_user_invalidates_existing_session(self):
+        store = synthetic_identity_store()
+        token = store.issue_session(
+            "u_methodist_admin", "a_m_admin", "t_methodist", token="removed-user"
+        )
+        del store.users["u_methodist_admin"]
+        with self.assertRaises(InvalidSession):
+            store.resolve_session(token)
+
     def test_deactivated_membership_is_authenticated_but_forbidden(self):
         store = synthetic_identity_store()
         token = store.issue_session(
