@@ -1,5 +1,6 @@
 const API_BASE_URL = process.env.API_BASE_URL ?? "http://api:8000";
 const SYNTHETIC_SESSION_TOKEN = process.env.SYNTHETIC_SESSION_TOKEN ?? "";
+const WEB_API_TIMEOUT_MS = 2000;
 
 interface Person {
   id: string;
@@ -19,6 +20,7 @@ async function loadSyntheticSession(): Promise<SessionView> {
     const response = await fetch(`${API_BASE_URL}/spike/people`, {
       cache: "no-store",
       headers: { Authorization: `Bearer ${SYNTHETIC_SESSION_TOKEN}` },
+      signal: AbortSignal.timeout(WEB_API_TIMEOUT_MS),
     });
 
     if (!response.ok) {

@@ -25,6 +25,7 @@ class WebComposeBaselineTests(unittest.TestCase):
         self.assertIn('Status: {signedIn ? "signed-in" : "API unavailable"}', page)
         self.assertIn("The API session boundary is unavailable", page)
         self.assertIn('cache: "no-store"', page)
+        self.assertIn("AbortSignal.timeout(WEB_API_TIMEOUT_MS)", page)
 
     def test_compose_defines_healthy_three_service_path(self):
         compose = (ROOT / "docker-compose.yml").read_text()
@@ -67,6 +68,20 @@ class WebComposeBaselineTests(unittest.TestCase):
         self.assertIn("t_methodist", smoke)
         self.assertIn("stop api", smoke)
         self.assertIn("API unavailable", smoke)
+
+    def test_web_timeout_smoke_uses_hanging_synthetic_api(self):
+        smoke = (ROOT / "staging" / "web_timeout_smoke.sh").read_text()
+        makefile = (ROOT / "Makefile").read_text()
+
+        self.assertIn("web-timeout-smoke:", makefile)
+        self.assertIn("docker network create", smoke)
+        self.assertIn("docker network rm", smoke)
+        self.assertIn("docker image rm", smoke)
+        self.assertIn("s.accept()", smoke)
+        self.assertLess(smoke.index('api_image="${COMPOSE_PROJECT_NAME}-api"'), smoke.index('build api web'))
+        self.assertIn("for _ in {1..40}", smoke)
+        self.assertIn("AbortSignal", (ROOT / "web" / "app" / "page.tsx").read_text())
+        self.assertIn("PASS web hung API timeout fallback", smoke)
 
 
 if __name__ == "__main__":
