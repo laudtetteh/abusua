@@ -7,7 +7,7 @@ return and validates every proposed tool action outside the model.
 from dataclasses import dataclass
 from typing import FrozenSet, Optional
 
-from spike.tenant_core import Actor, TenantRepository
+from spike.tenant_core import Actor, TenantRepository, actor_can_access_node, is_server_authorized_actor
 
 
 @dataclass(frozen=True)
@@ -44,10 +44,12 @@ def validate_tool_proposal(
 
     if proposal.tool not in ALLOWED_TOOLS:
         raise PermissionError("tool is not allow-listed")
+    if not is_server_authorized_actor(actor) or not proposal.node_ids:
+        raise PermissionError("proposal requires a server-issued actor and non-empty scope")
+    if not is_server_authorized_actor(actor):
+        raise PermissionError("proposal requires a server-issued actor")
     if proposal.tenant_id != actor.tenant_id or proposal.actor_id != actor.id:
         raise PermissionError("model cannot select or impersonate tenant/actor context")
-    if not proposal.node_ids:
-        raise PermissionError("model proposals require an explicit organization node scope")
     if repository is None:
         raise PermissionError("model proposals require authoritative node ownership")
     if any(
@@ -56,7 +58,7 @@ def validate_tool_proposal(
         for node_id in proposal.node_ids
     ):
         raise PermissionError("proposal contains an unknown or foreign organization node")
-    if actor.role != "tenant_admin" and not proposal.node_ids.issubset(actor.allowed_node_ids):
+    if not all(actor_can_access_node(actor, node_id) for node_id in proposal.node_ids):
         raise PermissionError("proposal exceeds actor organization scope")
     if proposal.tool in {"draft_follow_up", "prepare_export"} and not proposal.requires_approval:
         raise PermissionError("external or mutating proposals require explicit approval")

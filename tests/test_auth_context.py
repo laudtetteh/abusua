@@ -2,8 +2,12 @@ from datetime import datetime, timedelta, timezone
 import unittest
 
 from api.app.auth_context import (
+    Actor,
     Forbidden,
     InvalidSession,
+    IdentityStore,
+    Membership,
+    User,
     bearer_token,
     require_role,
     resolve_context,
@@ -18,6 +22,31 @@ class AuthContextTests(unittest.TestCase):
         self.assertEqual(context.tenant_id, "t_pentecostal")
         self.assertEqual(context.user_id, "u_pentecostal_lead")
         self.assertEqual(context.role, "branch_lead")
+
+    def test_resolved_context_carries_server_owned_tenant_and_delegated_scope(self):
+        context = resolve_context("a_m_admin", "t_methodist")
+        self.assertEqual(context.tenant_node_ids, {"n_m_society", "n_m_circuit"})
+        self.assertEqual(context.allowed_node_ids, {"n_m_society", "n_m_circuit"})
+
+    def test_malformed_membership_scope_fails_closed_at_store_boundary(self):
+        with self.assertRaises(ValueError):
+            IdentityStore(
+                memberships=[
+                    Membership(
+                        "a_m_admin", "t_methodist", "tenant_admin",
+                        tenant_node_ids=frozenset({"n_p_branch_a"}),
+                        allowed_node_ids=frozenset({"n_p_branch_a"}),
+                    )
+                ]
+            )
+
+    def test_unknown_tenant_fails_closed_at_store_boundary(self):
+        with self.assertRaises(ValueError):
+            IdentityStore(
+                users=[User("u_unknown", "subject")],
+                actors=[Actor("a_unknown", "u_unknown", "t_unknown", "Unknown")],
+                memberships=[Membership("a_unknown", "t_unknown", "tenant_admin")],
+            )
 
     def test_mismatched_actor_and_tenant_are_rejected(self):
         with self.assertRaises(ValueError):
@@ -84,6 +113,45 @@ class AuthContextTests(unittest.TestCase):
                 "t_methodist",
                 token="cross-tenant-session",
             )
+
+    def test_missing_store_tenant_fails_closed_for_issue_and_resolution(self):
+        store = synthetic_identity_store()
+        token = store.issue_session(
+            "u_methodist_admin", "a_m_admin", "t_methodist", token="missing-tenant"
+        )
+        del store.tenants["t_methodist"]
+        with self.assertRaises(Forbidden):
+            store.issue_session(
+                "u_methodist_admin", "a_m_admin", "t_methodist", token="missing-tenant-2"
+            )
+        with self.assertRaises(InvalidSession):
+            store.resolve_session(token)
+
+    def test_mutated_membership_identity_fails_closed_on_issue_and_resolution(self):
+        store = synthetic_identity_store()
+        token = store.issue_session(
+            "u_pentecostal_lead", "a_p_branch_a", "t_pentecostal", token="mismatched-membership"
+        )
+        store.memberships[("a_p_branch_a", "t_pentecostal")] = Membership(
+            "a_p_branch_b",
+            "t_pentecostal",
+            "tenant_admin",
+            tenant_node_ids=frozenset({"n_p_branch_a", "n_p_branch_b"}),
+            allowed_node_ids=frozenset({"n_p_branch_a", "n_p_branch_b"}),
+        )
+        with self.assertRaises(Forbidden):
+            store.issue_session("u_pentecostal_lead", "a_p_branch_a", "t_pentecostal")
+        with self.assertRaises(Forbidden):
+            store.resolve_session(token)
+
+    def test_removed_user_invalidates_existing_session(self):
+        store = synthetic_identity_store()
+        token = store.issue_session(
+            "u_methodist_admin", "a_m_admin", "t_methodist", token="removed-user"
+        )
+        del store.users["u_methodist_admin"]
+        with self.assertRaises(InvalidSession):
+            store.resolve_session(token)
 
     def test_deactivated_membership_is_authenticated_but_forbidden(self):
         store = synthetic_identity_store()

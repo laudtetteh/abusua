@@ -26,7 +26,7 @@ The repository remains synthetic and provider-free; no production environment or
 
 ## Working runtime baseline
 
-The selected successor baseline is Python 3.12/FastAPI, Next.js, PostgreSQL, and SQLAlchemy/Alembic. The current repository still keeps the spike dependency-light; see `$RIG_DIR/docs/ARCHITECTURE_DECISIONS.md`.
+The selected successor baseline is Python 3.12/FastAPI, Next.js, PostgreSQL, and SQLAlchemy/Alembic. The current repository still keeps the spike dependency-light; see `$RIG_DIR/docs/architecture/ARCHITECTURE_DECISIONS.md`.
 
 ```bash
 make postgres-smoke

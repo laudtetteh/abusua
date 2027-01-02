@@ -1,7 +1,7 @@
 import unittest
 
 from spike.model_boundary import ModelResponse, ToolProposal, validate_tool_proposal
-from spike.tenant_core import synthetic_fixture
+from spike.tenant_core import Actor, synthetic_fixture
 
 
 class ModelBoundaryTests(unittest.TestCase):
@@ -26,7 +26,7 @@ class ModelBoundaryTests(unittest.TestCase):
         validate_tool_proposal(proposal, actor, self.repository)
         object.__setattr__(proposal, "node_ids", frozenset({"n_m_society"}))
         with self.assertRaises(PermissionError):
-            validate_tool_proposal(proposal, actor)
+            validate_tool_proposal(proposal, actor, self.repository)
 
     def test_model_response_citations_are_immutable(self):
         response = ModelResponse("text", ["doc-1"])
@@ -36,35 +36,31 @@ class ModelBoundaryTests(unittest.TestCase):
         actor = self.actors["pentecostal_branch_a"]
         proposal = ToolProposal("preview_people_report", "t_methodist", actor.id, {"n_p_branch_a"}, False)
         with self.assertRaises(PermissionError):
-            validate_tool_proposal(proposal, actor)
+            validate_tool_proposal(proposal, actor, self.repository)
 
     def test_model_cannot_expand_scope(self):
         actor = self.actors["pentecostal_branch_a"]
         proposal = ToolProposal("preview_people_report", actor.tenant_id, actor.id, {"n_p_branch_b"}, False)
         with self.assertRaises(PermissionError):
-            validate_tool_proposal(proposal, actor)
+            validate_tool_proposal(proposal, actor, self.repository)
 
     def test_unapproved_external_action_is_rejected(self):
         actor = self.actors["pentecostal_branch_a"]
         proposal = ToolProposal("prepare_export", actor.tenant_id, actor.id, {"n_p_branch_a"}, False)
         with self.assertRaises(PermissionError):
-            validate_tool_proposal(proposal, actor)
+            validate_tool_proposal(proposal, actor, self.repository)
 
     def test_unknown_tool_is_rejected(self):
         actor = self.actors["pentecostal_branch_a"]
         proposal = ToolProposal("send_money", actor.tenant_id, actor.id, {"n_p_branch_a"}, True)
         with self.assertRaises(PermissionError):
-            validate_tool_proposal(proposal, actor)
+            validate_tool_proposal(proposal, actor, self.repository)
 
     def test_tenant_admin_cannot_use_authoritative_foreign_node(self):
         actor = self.actors["methodist_admin"]
         proposal = ToolProposal("preview_people_report", actor.tenant_id, actor.id, {"n_p_branch_a"}, False)
         with self.assertRaises(PermissionError):
-            validate_tool_proposal(
-                proposal,
-                actor,
-                self.repository,
-            )
+            validate_tool_proposal(proposal, actor, self.repository)
 
     def test_tenant_admin_can_use_authoritative_owned_node(self):
         actor = self.actors["methodist_admin"]
@@ -77,15 +73,21 @@ class ModelBoundaryTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             validate_tool_proposal(proposal, actor, self.repository)
 
+    def test_forged_actor_scope_cannot_authorize_proposal(self):
+        actor = Actor(
+            "a_m_forged",
+            "t_methodist",
+            "tenant_admin",
+            frozenset({"n_m_society", "n_m_circuit"}),
+            frozenset({"n_p_branch_a"}),
+        )
+        proposal = ToolProposal("preview_people_report", actor.tenant_id, actor.id, {"n_p_branch_a"}, False)
+        with self.assertRaises(PermissionError):
+            validate_tool_proposal(proposal, actor, self.repository)
+
     def test_tenant_admin_requires_authoritative_node_mapping(self):
         actor = self.actors["methodist_admin"]
         proposal = ToolProposal("preview_people_report", actor.tenant_id, actor.id, {"n_m_society"}, False)
-        with self.assertRaises(PermissionError):
-            validate_tool_proposal(proposal, actor)
-
-    def test_non_admin_requires_authoritative_node_mapping(self):
-        actor = self.actors["pentecostal_branch_a"]
-        proposal = ToolProposal("preview_people_report", actor.tenant_id, actor.id, {"n_p_branch_a"}, False)
         with self.assertRaises(PermissionError):
             validate_tool_proposal(proposal, actor)
 

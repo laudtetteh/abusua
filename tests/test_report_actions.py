@@ -1,3 +1,4 @@
+import threading
 import unittest
 
 from spike.report_actions import (
@@ -66,6 +67,22 @@ class ReportActionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan_people_report("show people", actor, ["n_m_society", "n_m_society"])
 
+    def test_tenant_admin_cannot_name_a_foreign_node(self):
+        actor = self.actors["methodist_admin"]
+        with self.assertRaises(PermissionError):
+            plan_people_report("show people", actor, ["n_p_branch_a"])
+
+    def test_forged_actor_cannot_plan_a_report(self):
+        actor = Actor(
+            "a_m_forged",
+            "t_methodist",
+            "tenant_admin",
+            frozenset({"n_m_society", "n_m_circuit"}),
+            frozenset({"n_m_society"}),
+        )
+        with self.assertRaises(PermissionError):
+            plan_people_report("show people", actor)
+
     def test_export_requires_approval_bound_to_plan_hash(self):
         actor = self.actors["methodist_admin"]
         plan = plan_people_report("show members", actor, ["n_m_society", "n_m_circuit"])
@@ -95,6 +112,50 @@ class ReportActionTests(unittest.TestCase):
             approve_export(plan, actor, self.repository),
         )
 
+    def test_equivalent_plan_copy_cannot_bypass_approval_replay_guard(self):
+        actor = self.actors["methodist_admin"]
+        plan = plan_people_report("show people", actor, ["n_m_society"])
+        copied_plan = plan.__class__(
+            plan.plan_id,
+            plan.tenant_id,
+            plan.actor_id,
+            plan.node_ids,
+            plan.resource,
+            plan.output_fields,
+            plan.plan_hash,
+            _authority=plan._authority,
+        )
+        approval = approve_export(plan, actor, self.repository)
+        self.assertIs(approval, approve_export(copied_plan, actor, self.repository))
+        execute_people_export(plan, approval, actor, self.repository, self.audit, "corr-first-copy")
+        with self.assertRaises(PermissionError):
+            execute_people_export(copied_plan, approval, actor, self.repository, self.audit, "corr-replay-copy")
+
+    def test_plan_lineage_is_bound_to_its_payload(self):
+        actor = self.actors["methodist_admin"]
+        plan = plan_people_report("show people", actor, ["n_m_society"])
+        different_plan = plan_people_report("show people", actor, ["n_m_circuit"])
+        object.__setattr__(different_plan, "_authority", plan._authority)
+        with self.assertRaises(PermissionError):
+            approve_export(different_plan, actor, self.repository)
+
+    def test_malformed_plan_authority_fails_closed(self):
+        actor = self.actors["methodist_admin"]
+        plan = plan_people_report("show people", actor, ["n_m_society"])
+        object.__setattr__(plan, "_authority", [])
+        with self.assertRaises(PermissionError):
+            approve_export(plan, actor, self.repository)
+
+    def test_approval_cannot_cross_plan_lineages(self):
+        actor = self.actors["methodist_admin"]
+        first_plan = plan_people_report("show people", actor, ["n_m_society"])
+        second_plan = plan_people_report("show people", actor, ["n_m_society"])
+        first_approval = approve_export(first_plan, actor, self.repository)
+        second_approval = approve_export(second_plan, actor, self.repository)
+        self.assertIsNot(first_approval, second_approval)
+        with self.assertRaises(PermissionError):
+            execute_people_export(first_plan, second_approval, actor, self.repository, self.audit, "corr-cross-lineage")
+
     def test_replaying_an_approval_is_rejected_and_audited(self):
         actor = self.actors["methodist_admin"]
         plan = plan_people_report("show people", actor, ["n_m_society"])
@@ -104,6 +165,70 @@ class ReportActionTests(unittest.TestCase):
             execute_people_export(plan, approval, actor, self.repository, self.audit, "corr-replay")
         self.assertEqual(self.audit.events[-1].outcome, "denied")
         self.assertEqual([event.correlation_id for event in self.audit.events], ["corr-first", "corr-replay"])
+
+    def test_concurrent_export_consumes_approval_once(self):
+        actor = self.actors["methodist_admin"]
+        plan = plan_people_report("show people", actor, ["n_m_society"])
+        approval = approve_export(plan, actor, self.repository)
+        barrier = threading.Barrier(2)
+        results = []
+
+        def execute() -> None:
+            barrier.wait()
+            try:
+                execute_people_export(plan, approval, actor, self.repository, self.audit, "corr-concurrent")
+            except PermissionError:
+                results.append("denied")
+            else:
+                results.append("approved")
+
+        threads = [threading.Thread(target=execute) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sorted(results), ["approved", "denied"])
+        self.assertEqual(
+            [event.outcome for event in self.audit.events if event.correlation_id == "corr-concurrent"].count("approved"),
+            1,
+        )
+
+    def test_concurrent_follow_up_creation_is_idempotent(self):
+        actor = self.actors["methodist_admin"]
+        plan = plan_people_report("show people", actor, ["n_m_society"])
+        approval = approve_follow_up(plan, actor, self.repository)
+        barrier = threading.Barrier(2)
+        results = []
+
+        def create() -> None:
+            barrier.wait()
+            try:
+                follow_up = create_follow_up(
+                    plan,
+                    approval,
+                    actor,
+                    self.repository,
+                    idempotency_key="follow-up:concurrent",
+                    title="Concurrent follow-up",
+                    details="One deterministic synthetic artifact.",
+                    audit=self.audit,
+                    correlation_id="corr-concurrent-follow-up",
+                )
+            except PermissionError:
+                results.append("denied")
+            else:
+                results.append(follow_up.follow_up_id)
+
+        threads = [threading.Thread(target=create) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(set(results)), 1)
+        self.assertEqual(
+            len([event for event in self.audit.events if event.correlation_id == "corr-concurrent-follow-up"]),
+            1,
+        )
 
     def test_changed_principal_cannot_reuse_an_approval(self):
         actor = self.actors["methodist_admin"]
@@ -122,7 +247,13 @@ class ReportActionTests(unittest.TestCase):
 
     def test_same_tenant_different_executor_cannot_use_approval(self):
         actor = self.actors["methodist_admin"]
-        other_actor = Actor("a_m_other_admin", "t_methodist", "tenant_admin", frozenset())
+        other_actor = Actor(
+            "a_m_other_admin",
+            "t_methodist",
+            "tenant_admin",
+            frozenset({"n_m_society", "n_m_circuit"}),
+            frozenset({"n_m_society"}),
+        )
         plan = plan_people_report("show people", actor, ["n_m_society"])
         approval = approve_export(plan, actor, self.repository)
         with self.assertRaises(PermissionError):
@@ -138,9 +269,8 @@ class ReportActionTests(unittest.TestCase):
 
     def test_foreign_tenant_node_is_rejected_at_execution(self):
         actor = self.actors["methodist_admin"]
-        plan = plan_people_report("show people", actor, ["n_p_branch_a"])
         with self.assertRaises(PermissionError):
-            approve_export(plan, actor, self.repository)
+            plan_people_report("show people", actor, ["n_p_branch_a"])
 
     def test_fabricated_report_resource_cannot_be_approved_or_executed(self):
         actor = self.actors["methodist_admin"]
@@ -167,6 +297,32 @@ class ReportActionTests(unittest.TestCase):
         object.__setattr__(approval, "approved_by", "a_p_branch_a")
         with self.assertRaises(PermissionError):
             execute_people_export(plan, approval, actor, self.repository, self.audit, "corr-tampered-approver")
+
+    def test_tampered_approval_lineage_and_action_are_rejected(self):
+        actor = self.actors["methodist_admin"]
+        first_plan = plan_people_report("show people", actor, ["n_m_society"])
+        second_plan = plan_people_report("show people", actor, ["n_m_circuit"])
+        approval = approve_export(first_plan, actor, self.repository)
+        object.__setattr__(approval, "plan_id", second_plan.plan_id)
+        object.__setattr__(approval, "plan_hash", second_plan.plan_hash)
+        object.__setattr__(approval, "_plan_authority", second_plan._authority)
+        with self.assertRaises(PermissionError):
+            execute_people_export(second_plan, approval, actor, self.repository, self.audit, "corr-retargeted-approval")
+
+        follow_up_approval = approve_follow_up(first_plan, actor, self.repository)
+        object.__setattr__(follow_up_approval, "action", "export")
+        with self.assertRaises(PermissionError):
+            create_follow_up(
+                first_plan,
+                follow_up_approval,
+                actor,
+                self.repository,
+                idempotency_key="follow-up:tampered-action",
+                title="Nope",
+                details="Nope",
+                audit=self.audit,
+                correlation_id="corr-tampered-action",
+            )
 
     def test_follow_up_creation_is_approval_bound_deterministic_and_idempotent(self):
         actor = self.actors["methodist_admin"]
@@ -195,7 +351,7 @@ class ReportActionTests(unittest.TestCase):
             correlation_id="corr-replay",
         )
         self.assertEqual(first, replay)
-        self.assertEqual(first.follow_up_id, "followup-" + first.follow_up_id.removeprefix("followup-"))
+        self.assertTrue(first.follow_up_id.startswith("followup-"))
         self.assertEqual([event.action for event in self.audit.events], ["follow_up_created"])
 
         with self.assertRaises(PermissionError):
@@ -209,6 +365,35 @@ class ReportActionTests(unittest.TestCase):
                 details="The same approval cannot authorize another artifact.",
                 audit=self.audit,
                 correlation_id="corr-second-follow-up",
+            )
+
+    def test_tampered_stored_follow_up_is_not_replayed(self):
+        actor = self.actors["methodist_admin"]
+        plan = plan_people_report("show people", actor, ["n_m_society"])
+        approval = approve_follow_up(plan, actor, self.repository)
+        follow_up = create_follow_up(
+            plan,
+            approval,
+            actor,
+            self.repository,
+            idempotency_key="follow-up:tampered",
+            title="Review synthetic membership",
+            details="Original details.",
+            audit=self.audit,
+            correlation_id="corr-tampered-follow-up",
+        )
+        object.__setattr__(follow_up, "details", "Tampered details.")
+        with self.assertRaises(PermissionError):
+            create_follow_up(
+                plan,
+                approval,
+                actor,
+                self.repository,
+                idempotency_key="follow-up:tampered",
+                title="Review synthetic membership",
+                details="Original details.",
+                audit=self.audit,
+                correlation_id="corr-tampered-follow-up-replay",
             )
 
     def test_follow_up_rejects_export_approval_and_foreign_scope(self):

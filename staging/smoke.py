@@ -14,9 +14,8 @@ def run() -> dict:
     authoritative_people = repository.people.values()
     import_result = preview_people_csv(
         "id,name,node_id\nnew,New Person,n_m_circuit\nbad,,n_m_circuit\n",
-        methodist.tenant_id,
-        {"n_m_society", "n_m_circuit"},
-        authoritative_people,
+        methodist,
+        repository.people.values(),
     )
     report = plan_people_report("show people", methodist, ["n_m_society", "n_m_circuit"])
     audit = AuditLog()
